@@ -1,0 +1,805 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Shared Auth, Path & Safety Primitives ----
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isSelf(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 160 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidReactionId(id) {
+      return id is string && id.size() >= 6 && id.size() <= 180 && id.matches('^(post|message):[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidHandle(h) {
+      return h is string && h.size() >= 3 && h.size() <= 24 && h.matches('^[a-z0-9_]+$');
+    }
+
+    function isOwnerAdmin() {
+      return isSignedIn()
+        && (
+          request.auth.token.role == 'owner_admin'
+          || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+          || (
+            request.auth.token.email == 'farhanxadik@gmail.com'
+            && request.auth.token.email_verified == true
+          )
+        );
+    }
+
+    function isBannedUid(uid) {
+      return exists(/databases/$(database)/documents/bannedUsers/$(uid));
+    }
+
+    function isMaintenanceBlocked() {
+      return exists(/databases/$(database)/documents/appConfig/maintenance)
+        && get(/databases/$(database)/documents/appConfig/maintenance).data.enabled == true
+        && !isOwnerAdmin();
+    }
+
+    function canOperate() {
+      return isSignedIn() && !isBannedUid(request.auth.uid) && !isMaintenanceBlocked();
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidCreatedAt(data) {
+      return !('createdAt' in data)
+        || data.createdAt is number
+        || data.createdAt is timestamp;
+    }
+
+    function isValidTimestampField(val) {
+      return val is number || val is timestamp;
+    }
+
+    function isFriend(ownerUid, viewerUid) {
+      return exists(/databases/$(database)/documents/users/$(ownerUid)/friends/$(viewerUid));
+    }
+
+    function isBlockedBy(ownerUid, senderUid) {
+      return exists(/databases/$(database)/documents/users/$(ownerUid)/blocked/$(senderUid));
+    }
+
+    function hasAcceptedFollow(followerUid, followeeUid) {
+      let edgeId = followerUid + '__' + followeeUid;
+      return exists(/databases/$(database)/documents/follows/$(edgeId))
+        && get(/databases/$(database)/documents/follows/$(edgeId)).data.status == 'accepted';
+    }
+
+    function hasMutualAcceptedFollow(uidA, uidB) {
+      return hasAcceptedFollow(uidA, uidB) && hasAcceptedFollow(uidB, uidA);
+    }
+
+    function isChatMember(chatId) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/chats/$(chatId))
+        && (
+          (
+            'participantIds' in get(/databases/$(database)/documents/chats/$(chatId)).data
+            && get(/databases/$(database)/documents/chats/$(chatId)).data.participantIds is list
+            && request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participantIds
+          )
+          || (
+            chatId.split('__').size() == 2
+            && request.auth.uid in chatId.split('__')
+          )
+        );
+    }
+
+    function isValidUserProfileFields(data) {
+      return (!('uid' in data) || data.uid == request.auth.uid)
+        && (!('displayName' in data) || isValidString(data.displayName, 1, 60))
+        && (!('name' in data) || isValidString(data.name, 1, 60))
+        && (!('username' in data) || isValidString(data.username, 0, 30))
+        && (!('handle' in data) || isValidString(data.handle, 0, 30))
+        && (!('bio' in data) || isValidString(data.bio, 0, 160))
+        && (!('note' in data) || isValidString(data.note, 0, 60))
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 260000))
+        && (!('avatar' in data) || (data.avatar is string && data.avatar.size() <= 260000))
+        && (!('bannerURL' in data) || (data.bannerURL is string && data.bannerURL.size() <= 320000))
+        && (!('banner' in data) || (data.banner is string && data.banner.size() <= 320000))
+        && (!('location' in data) || isValidString(data.location, 0, 60))
+        && (!('website' in data) || isValidString(data.website, 0, 120))
+        && (!('joinedAt' in data) || isValidTimestampField(data.joinedAt))
+        && (!('createdAt' in data) || isValidTimestampField(data.createdAt))
+        && (!('termsAcceptedVersion' in data) || isValidString(data.termsAcceptedVersion, 1, 32))
+        && (!('termsAcceptedAt' in data) || isValidTimestampField(data.termsAcceptedAt))
+        && (!('noteUpdatedAt' in data) || isValidTimestampField(data.noteUpdatedAt))
+        && (!('lastSeenAt' in data) || isValidTimestampField(data.lastSeenAt))
+        && (!('updatedAt' in data) || isValidTimestampField(data.updatedAt))
+        && (!('uiTheme' in data) || data.uiTheme in ['light', 'dim', 'dark'])
+        && (!('activeStatusVisible' in data) || data.activeStatusVisible is bool)
+        && (!('activeStatusEnabled' in data) || data.activeStatusEnabled is bool)
+        && (!('readReceiptsEnabled' in data) || data.readReceiptsEnabled is bool);
+    }
+
+    function isImageOnlyList(imgs) {
+      return imgs is list
+        && imgs.size() <= 4
+        && (imgs.size() < 1 || (imgs[0] is string && !imgs[0].matches('^data:video/.*')))
+        && (imgs.size() < 2 || (imgs[1] is string && !imgs[1].matches('^data:video/.*')))
+        && (imgs.size() < 3 || (imgs[2] is string && !imgs[2].matches('^data:video/.*')))
+        && (imgs.size() < 4 || (imgs[3] is string && !imgs[3].matches('^data:video/.*')));
+    }
+
+    function isValidUserProfileCreate(data) {
+      return !('email' in data)
+        && !('verifiedBadge' in data)
+        && !('isBanned' in data)
+        && !('suspended' in data)
+        && !('role' in data)
+        && !('isAdmin' in data)
+        && !('moderatedAt' in data)
+        && !('moderatedBy' in data)
+        && isValidUserProfileFields(data);
+    }
+
+    function hasDmPair(chatId, chatData) {
+      return ('participantIds' in chatData && chatData.participantIds is list && chatData.participantIds.size() == 2)
+        || chatId.split('__').size() == 2;
+    }
+
+    function dmMemberAt(chatId, chatData, idx) {
+      return ('participantIds' in chatData && chatData.participantIds is list && chatData.participantIds.size() == 2)
+        ? chatData.participantIds[idx]
+        : chatId.split('__')[idx];
+    }
+
+    function canSendInDm(chatId, chatData, reqData) {
+      return !('type' in chatData)
+        || chatData.type != 'dm'
+        || (
+          hasDmPair(chatId, chatData)
+          && !isBlockedBy(dmMemberAt(chatId, chatData, 0), dmMemberAt(chatId, chatData, 1))
+          && !isBlockedBy(dmMemberAt(chatId, chatData, 1), dmMemberAt(chatId, chatData, 0))
+          && (
+            !('revokedByUnfollow' in chatData && chatData.revokedByUnfollow == true)
+            || ('isRequest' in reqData && reqData.isRequest == true)
+          )
+        );
+    }
+
+    // ---- Startup Connection Test Probe ----
+    match /test/connection {
+      allow get: if isSignedIn();
+      allow list, write: if false;
+    }
+
+    // ---- Unique @handle Reservation Map (Zero PII) ----
+    match /handles/{handle} {
+      allow get: if isValidHandle(handle);
+      allow list: if false;
+      allow create: if isSignedIn()
+        && isValidHandle(handle)
+        && request.resource.data.keys().hasAll(['uid', 'handle'])
+        && request.resource.data.keys().hasOnly(['uid', 'handle', 'createdAt'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.handle == handle
+        && isValidCreatedAt(request.resource.data);
+      allow update: if false;
+      allow delete: if isSignedIn() && resource.data.uid == request.auth.uid;
+    }
+
+    // ---- Public User Profiles (NO email / self-assigned verifiedBadge / isBanned / role allowed) ----
+    match /users/{uid} {
+      allow get: if isSignedIn() && isValidId(uid);
+      allow list: if isSignedIn();
+      allow create: if isSelf(uid) && isValidId(uid) && isValidUserProfileCreate(request.resource.data);
+      allow update: if (
+        isSelf(uid)
+        && isValidId(uid)
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+          'email',
+          'role',
+          'isAdmin',
+          'isBanned',
+          'verifiedBadge',
+          'suspended',
+          'moderatedAt',
+          'moderatedBy'
+        ])
+        && isValidUserProfileFields(request.resource.data)
+      ) || (
+        isOwnerAdmin()
+        && isValidId(uid)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'verifiedBadge',
+          'isBanned',
+          'suspended',
+          'moderatedAt',
+          'moderatedBy',
+          'updatedAt'
+        ])
+        && (!('verifiedBadge' in request.resource.data) || request.resource.data.verifiedBadge is bool)
+        && (!('isBanned' in request.resource.data) || request.resource.data.isBanned is bool)
+        && (!('suspended' in request.resource.data) || request.resource.data.suspended is bool)
+        && (!('moderatedAt' in request.resource.data) || isValidTimestampField(request.resource.data.moderatedAt))
+        && (!('moderatedBy' in request.resource.data) || isValidString(request.resource.data.moderatedBy, 0, 128))
+        && (!('updatedAt' in request.resource.data) || isValidTimestampField(request.resource.data.updatedAt))
+      );
+      allow delete: if false;
+
+      // Strictly isolated PII (email) — owner or verified owner_admin only
+      match /private/{docId} {
+        allow read: if (isSelf(uid) || isOwnerAdmin()) && isValidId(docId);
+        allow create, update: if isSelf(uid)
+          && isValidId(docId)
+          && request.resource.data.keys().hasOnly(['email', 'updatedAt'])
+          && (!('email' in request.resource.data) || isValidString(request.resource.data.email, 3, 254))
+          && (!('updatedAt' in request.resource.data) || isValidTimestampField(request.resource.data.updatedAt));
+        allow delete: if false;
+      }
+
+      match /friends/{peerUid} {
+        allow read: if isSelf(uid);
+        allow create, delete: if isSelf(uid) || isSelf(peerUid);
+        allow update: if false;
+      }
+
+      match /inbox/{chatId} {
+        allow read, delete: if isSelf(uid);
+        allow create, update: if isSelf(uid)
+          || (
+            canOperate()
+            && (
+              (
+                'participantIds' in request.resource.data
+                && request.resource.data.participantIds is list
+                && request.resource.data.participantIds.size() <= 50
+                && request.auth.uid in request.resource.data.participantIds
+                && uid in request.resource.data.participantIds
+              )
+              || (
+                resource != null
+                && 'participantIds' in resource.data
+                && resource.data.participantIds is list
+                && request.auth.uid in resource.data.participantIds
+                && uid in resource.data.participantIds
+              )
+            )
+          );
+      }
+
+      match /blocked/{peerUid} {
+        allow read, create, delete: if isSelf(uid);
+        allow update: if false;
+      }
+
+      match /devices/{deviceId} {
+        allow read, create, update, delete: if isSelf(uid) && isValidId(deviceId);
+      }
+    }
+
+    // ---- Maintenance Mode & Owner-Only Operations Collections ----
+    match /admins/{uid} {
+      allow read: if isSelf(uid) || isOwnerAdmin();
+      allow write: if false;
+    }
+
+    match /appConfig/{docId} {
+      allow read: if true;
+      allow write: if isOwnerAdmin();
+    }
+
+    match /bannedUsers/{uid} {
+      allow read: if isSelf(uid) || isOwnerAdmin();
+      allow write: if isOwnerAdmin();
+    }
+
+    match /verifiedUsers/{uid} {
+      allow read: if isSignedIn();
+      allow write: if isOwnerAdmin();
+    }
+
+    match /hiddenPosts/{postId} {
+      allow read: if isSignedIn();
+      allow write: if isOwnerAdmin();
+    }
+
+    match /reports/{reportId} {
+      allow read: if isOwnerAdmin() || (isSignedIn() && resource.data.reporterUid == request.auth.uid);
+      allow create: if canOperate()
+        && isValidId(reportId)
+        && request.resource.data.reporterUid == request.auth.uid
+        && (!('reason' in request.resource.data) || isValidString(request.resource.data.reason, 0, 500));
+      allow update: if isOwnerAdmin();
+      allow delete: if false;
+    }
+
+    match /auditLogs/{logId} {
+      allow read, create: if isOwnerAdmin();
+      allow update, delete: if false;
+    }
+
+    // ---- Presence Heartbeat (Mutual Follow / Accepted Friends + Self Only, Non-Blocked) ----
+    match /presence/{uid} {
+      allow read: if isSelf(uid)
+        || (
+          isSignedIn()
+          && !isBlockedBy(uid, request.auth.uid)
+          && !isBlockedBy(request.auth.uid, uid)
+          && (hasMutualAcceptedFollow(uid, request.auth.uid) || isFriend(uid, request.auth.uid))
+        );
+      allow create, update, delete: if isSelf(uid);
+    }
+
+    // ---- Canonical Typing State (Auto-expiring start/stop per room/chat) ----
+    match /typingState/{scopeId}/users/{uid} {
+      allow read: if isSignedIn() && isValidId(scopeId) && isValidId(uid);
+      allow create, update: if isSelf(uid)
+        && isValidId(scopeId)
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.typing is bool
+        && (!('displayName' in request.resource.data) || isValidString(request.resource.data.displayName, 0, 60))
+        && (!('updatedAt' in request.resource.data) || isValidTimestampField(request.resource.data.updatedAt))
+        && (!('expiresAt' in request.resource.data) || isValidTimestampField(request.resource.data.expiresAt));
+      allow delete: if isSelf(uid) && isValidId(scopeId);
+    }
+
+    // ---- Canonical Reactions Collection (post:<id> / message:<id> with sequence guards) ----
+    match /reactions/{reactionId} {
+      allow get: if isSignedIn() && isValidReactionId(reactionId);
+      allow list: if isSignedIn();
+      allow create, update: if canOperate()
+        && isValidReactionId(reactionId)
+        && request.resource.data.entityType in ['post', 'message']
+        && isValidString(request.resource.data.entityId, 1, 160)
+        && (!('totalCount' in request.resource.data) || (request.resource.data.totalCount is number && request.resource.data.totalCount >= 0))
+        && (!('seq' in request.resource.data) || request.resource.data.seq is number);
+      allow delete: if isOwnerAdmin();
+
+      match /byUser/{uid} {
+        allow read: if isSignedIn();
+        allow create, update: if canOperate()
+          && isSelf(uid)
+          && isValidReactionId(reactionId)
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.seq is number
+          && (!('emoji' in request.resource.data) || request.resource.data.emoji == null || isValidString(request.resource.data.emoji, 0, 16))
+          && (resource == null || request.resource.data.seq >= resource.data.seq);
+        allow delete: if isSelf(uid) || isOwnerAdmin();
+      }
+    }
+
+    // ---- Follow Requests & Friend Requests ----
+    match /followRequests/{requestId} {
+      allow read: if isSignedIn()
+        && (resource.data.fromUid == request.auth.uid || resource.data.toUid == request.auth.uid);
+      allow create: if canOperate()
+        && isValidId(requestId)
+        && request.resource.data.fromUid == request.auth.uid
+        && request.resource.data.toUid is string
+        && request.resource.data.toUid != request.auth.uid
+        && request.resource.data.status == 'pending'
+        && isValidCreatedAt(request.resource.data);
+      allow update: if isSignedIn()
+        && (resource.data.toUid == request.auth.uid || resource.data.fromUid == request.auth.uid)
+        && request.resource.data.status in ['pending', 'accepted', 'rejected'];
+      allow delete: if isSignedIn()
+        && (resource.data.fromUid == request.auth.uid || resource.data.toUid == request.auth.uid);
+    }
+
+    match /friendRequests/{requestId} {
+      allow read: if isSignedIn()
+        && (resource.data.fromUid == request.auth.uid || resource.data.toUid == request.auth.uid);
+      allow create: if isSignedIn()
+        && request.resource.data.keys().hasOnly(['fromUid', 'toUid', 'status', 'fromName', 'fromPhoto', 'createdAt', 'updatedAt'])
+        && request.resource.data.fromUid == request.auth.uid
+        && request.resource.data.toUid is string
+        && request.resource.data.toUid.size() > 0
+        && request.resource.data.toUid != request.auth.uid
+        && request.resource.data.status == 'pending'
+        && (!('fromName' in request.resource.data) || isValidString(request.resource.data.fromName, 0, 60))
+        && (!('fromPhoto' in request.resource.data) || (request.resource.data.fromPhoto is string && request.resource.data.fromPhoto.size() <= 175000))
+        && isValidCreatedAt(request.resource.data);
+      allow update: if isSignedIn()
+        && (resource.data.toUid == request.auth.uid || resource.data.fromUid == request.auth.uid)
+        && request.resource.data.status in ['pending', 'accepted', 'rejected'];
+      allow delete: if isSignedIn()
+        && (resource.data.fromUid == request.auth.uid || resource.data.toUid == request.auth.uid);
+    }
+
+    // ---- Private DMs & Group Chats (chats + conversations alias) ----
+    match /chats/{chatId} {
+      allow read: if isSignedIn()
+        && (
+          (resource == null && request.auth.uid in chatId.split('__'))
+          || (resource != null && request.auth.uid in resource.data.participantIds)
+        );
+      allow create: if isSignedIn()
+        && request.auth.uid in request.resource.data.participantIds
+        && request.resource.data.participantIds is list
+        && request.resource.data.participantIds.size() >= 2
+        && request.resource.data.participantIds.size() <= 50
+        && (!('type' in request.resource.data) || request.resource.data.type in ['dm', 'group'])
+        && (!('title' in request.resource.data) || isValidString(request.resource.data.title, 0, 60));
+      allow update: if canOperate()
+        && isChatMember(chatId)
+        && (!('pinnedText' in request.resource.data) || isValidString(request.resource.data.pinnedText, 0, 140))
+        && (!('lastText' in request.resource.data) || isValidString(request.resource.data.lastText, 0, 200))
+        && (!('theme' in request.resource.data) || request.resource.data.theme in ['aurora', 'electric', 'indigo', 'ocean', 'emerald', 'graphite'])
+        && (!('quickReaction' in request.resource.data) || isValidString(request.resource.data.quickReaction, 1, 16))
+        && (!('disappearingTimer' in request.resource.data) || request.resource.data.disappearingTimer in ['off', '24h', '7d'])
+        && (!('pinnedMessageId' in request.resource.data) || request.resource.data.pinnedMessageId == null || isValidString(request.resource.data.pinnedMessageId, 0, 128))
+        && (!('updatedAt' in request.resource.data) || isValidTimestampField(request.resource.data.updatedAt));
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        allow read: if isChatMember(chatId) || isOwnerAdmin();
+        allow create: if canOperate()
+          && (
+            isChatMember(chatId)
+            || (chatId.split('__').size() == 2 && request.auth.uid in chatId.split('__'))
+          )
+          && request.resource.data.senderId == request.auth.uid
+          && (
+            !exists(/databases/$(database)/documents/chats/$(chatId))
+            || canSendInDm(chatId, get(/databases/$(database)/documents/chats/$(chatId)).data, request.resource.data)
+          )
+          && isValidCreatedAt(request.resource.data)
+          && (!('clientCreatedAt' in request.resource.data) || request.resource.data.clientCreatedAt is number)
+          && (!('text' in request.resource.data) || isValidString(request.resource.data.text, 0, 2000))
+          && (!('senderName' in request.resource.data) || isValidString(request.resource.data.senderName, 0, 60))
+          && (!('type' in request.resource.data) || isValidString(request.resource.data.type, 1, 24))
+          && (!('imageDataUrl' in request.resource.data) || (request.resource.data.imageDataUrl is string && request.resource.data.imageDataUrl.size() <= 320000))
+          && (!('audioDataUrl' in request.resource.data) || (request.resource.data.audioDataUrl is string && request.resource.data.audioDataUrl.size() <= 210000))
+          && (!('durationSec' in request.resource.data) || (request.resource.data.durationSec is number && request.resource.data.durationSec >= 0 && request.resource.data.durationSec <= 16))
+          && (!('silent' in request.resource.data) || request.resource.data.silent is bool)
+          && (!('isRequest' in request.resource.data) || request.resource.data.isRequest is bool);
+        allow update: if canOperate()
+          && isChatMember(chatId)
+          && (
+            (resource.data.senderId == request.auth.uid
+              && (!('text' in request.resource.data) || isValidString(request.resource.data.text, 0, 2000)))
+            || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions', 'updatedAt'])
+          );
+        allow delete: if isChatMember(chatId) && resource.data.senderId == request.auth.uid;
+      }
+
+      match /typing/{uid} {
+        allow read: if isChatMember(chatId);
+        allow create, update, delete: if isChatMember(chatId) && isSelf(uid);
+      }
+
+      match /readReceipts/{uid} {
+        allow read: if isChatMember(chatId);
+        allow create, update: if isChatMember(chatId)
+          && isSelf(uid)
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.lastReadAt is number
+          && isValidString(request.resource.data.lastReadMessageId, 1, 128);
+        allow delete: if false;
+      }
+    }
+
+    match /conversations/{chatId} {
+      allow read: if isSignedIn() && resource != null && request.auth.uid in resource.data.participantIds;
+      allow create: if canOperate()
+        && request.auth.uid in request.resource.data.participantIds
+        && request.resource.data.participantIds is list
+        && request.resource.data.participantIds.size() >= 2
+        && request.resource.data.participantIds.size() <= 50;
+      allow update: if canOperate() && request.auth.uid in resource.data.participantIds;
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        allow read: if isOwnerAdmin() || (
+          isSignedIn()
+          && exists(/databases/$(database)/documents/conversations/$(chatId))
+          && request.auth.uid in get(/databases/$(database)/documents/conversations/$(chatId)).data.participantIds
+        );
+        allow create: if canOperate()
+          && request.resource.data.senderId == request.auth.uid
+          && exists(/databases/$(database)/documents/conversations/$(chatId))
+          && request.auth.uid in get(/databases/$(database)/documents/conversations/$(chatId)).data.participantIds
+          && isValidCreatedAt(request.resource.data)
+          && (!('text' in request.resource.data) || isValidString(request.resource.data.text, 0, 2000));
+        allow update: if canOperate()
+          && exists(/databases/$(database)/documents/conversations/$(chatId))
+          && request.auth.uid in get(/databases/$(database)/documents/conversations/$(chatId)).data.participantIds
+          && (
+            resource.data.senderId == request.auth.uid
+            || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions', 'updatedAt'])
+          );
+        allow delete: if isSignedIn() && resource.data.senderId == request.auth.uid;
+      }
+    }
+
+    // ---- Public Community Lounges ----
+    match /publicRooms/{roomId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn()
+        && roomId != 'general'
+        && roomId == request.auth.uid
+        && request.resource.data.ownerUid == request.auth.uid
+        && isValidString(request.resource.data.title, 2, 50)
+        && (!('description' in request.resource.data) || isValidString(request.resource.data.description, 0, 240));
+      allow update, delete: if isSignedIn() && resource.data.ownerUid == request.auth.uid;
+
+      match /messages/{messageId} {
+        allow read: if isSignedIn();
+        allow create: if canOperate()
+          && request.resource.data.senderId == request.auth.uid
+          && isValidCreatedAt(request.resource.data)
+          && (!('clientCreatedAt' in request.resource.data) || request.resource.data.clientCreatedAt is number)
+          && (!('text' in request.resource.data) || isValidString(request.resource.data.text, 0, 2000))
+          && (!('senderName' in request.resource.data) || isValidString(request.resource.data.senderName, 0, 60))
+          && (!('type' in request.resource.data) || isValidString(request.resource.data.type, 1, 24))
+          && (!('imageDataUrl' in request.resource.data) || (request.resource.data.imageDataUrl is string && request.resource.data.imageDataUrl.size() <= 320000))
+          && (!('audioDataUrl' in request.resource.data) || (request.resource.data.audioDataUrl is string && request.resource.data.audioDataUrl.size() <= 210000))
+          && (!('durationSec' in request.resource.data) || (request.resource.data.durationSec is number && request.resource.data.durationSec >= 0 && request.resource.data.durationSec <= 16))
+          && (!('silent' in request.resource.data) || request.resource.data.silent is bool);
+        allow update: if canOperate()
+          && (
+            (resource.data.senderId == request.auth.uid
+              && (!('text' in request.resource.data) || isValidString(request.resource.data.text, 0, 2000)))
+            || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions'])
+          );
+        allow delete: if isSignedIn() && resource.data.senderId == request.auth.uid;
+      }
+
+      match /typing/{uid} {
+        allow read: if isSignedIn();
+        allow create, update, delete: if isSelf(uid);
+      }
+    }
+
+    // ---- 1-on-1 WebRTC Audio Call Signaling (Caller & Callee Only, Mutual Follow Gate) ----
+    match /calls/{callId} {
+      allow read: if isSignedIn()
+        && (resource.data.callerUid == request.auth.uid || resource.data.calleeUid == request.auth.uid);
+
+      allow create: if canOperate()
+        && isValidId(callId)
+        && request.resource.data.callerUid == request.auth.uid
+        && request.resource.data.calleeUid is string
+        && request.resource.data.calleeUid.size() > 0
+        && request.resource.data.calleeUid != request.auth.uid
+        && !isBlockedBy(request.resource.data.calleeUid, request.auth.uid)
+        && !isBlockedBy(request.auth.uid, request.resource.data.calleeUid)
+        && (
+          hasMutualAcceptedFollow(request.auth.uid, request.resource.data.calleeUid)
+          || isFriend(request.auth.uid, request.resource.data.calleeUid)
+        )
+        && request.resource.data.status in ['dialing', 'ringing']
+        && (!('chatId' in request.resource.data) || isValidString(request.resource.data.chatId, 1, 160))
+        && (!('callerName' in request.resource.data) || isValidString(request.resource.data.callerName, 0, 60))
+        && (!('calleeName' in request.resource.data) || isValidString(request.resource.data.calleeName, 0, 60))
+        && (!('callerPhoto' in request.resource.data) || (request.resource.data.callerPhoto is string && request.resource.data.callerPhoto.size() <= 260000))
+        && (!('callerIce' in request.resource.data) || (request.resource.data.callerIce is list && request.resource.data.callerIce.size() <= 30))
+        && (!('callType' in request.resource.data) || request.resource.data.callType in ['audio', 'video'])
+        && isValidCreatedAt(request.resource.data);
+
+      allow update: if isSignedIn()
+        && (resource.data.callerUid == request.auth.uid || resource.data.calleeUid == request.auth.uid)
+        && request.resource.data.callerUid == resource.data.callerUid
+        && request.resource.data.calleeUid == resource.data.calleeUid
+        && (!('callerIce' in request.resource.data) || (request.resource.data.callerIce is list && request.resource.data.callerIce.size() <= 30))
+        && (!('calleeIce' in request.resource.data) || (request.resource.data.calleeIce is list && request.resource.data.calleeIce.size() <= 30))
+        && (!('disconnectReason' in request.resource.data) || isValidString(request.resource.data.disconnectReason, 0, 140))
+        && request.resource.data.status in ['dialing', 'ringing', 'connecting', 'ice_checking', 'connected', 'reconnecting', 'ended', 'declined', 'missed', 'failed'];
+
+      allow delete: if isSignedIn()
+        && (resource.data.callerUid == request.auth.uid || resource.data.calleeUid == request.auth.uid);
+
+      match /callerCandidates/{candidateId} {
+        allow read: if isSignedIn()
+          && exists(/databases/$(database)/documents/calls/$(callId))
+          && (
+            get(/databases/$(database)/documents/calls/$(callId)).data.callerUid == request.auth.uid
+            || get(/databases/$(database)/documents/calls/$(callId)).data.calleeUid == request.auth.uid
+          );
+        allow create, delete: if isSignedIn()
+          && exists(/databases/$(database)/documents/calls/$(callId))
+          && get(/databases/$(database)/documents/calls/$(callId)).data.callerUid == request.auth.uid;
+      }
+
+      match /calleeCandidates/{candidateId} {
+        allow read: if isSignedIn()
+          && exists(/databases/$(database)/documents/calls/$(callId))
+          && (
+            get(/databases/$(database)/documents/calls/$(callId)).data.callerUid == request.auth.uid
+            || get(/databases/$(database)/documents/calls/$(callId)).data.calleeUid == request.auth.uid
+          );
+        allow create, delete: if isSignedIn()
+          && exists(/databases/$(database)/documents/calls/$(callId))
+          && get(/databases/$(database)/documents/calls/$(callId)).data.calleeUid == request.auth.uid;
+      }
+    }
+
+    // ---- Directional Follow Graph (Pending Approval Gate + Deterministic Pair Key) ----
+    match /follows/{followId} {
+      allow read: if isSignedIn();
+
+      allow create: if canOperate()
+        && followId == request.resource.data.followerId + '__' + request.resource.data.followeeId
+        && request.resource.data.followerId == request.auth.uid
+        && request.resource.data.followeeId is string
+        && request.resource.data.followeeId.size() > 0
+        && request.resource.data.followeeId != request.auth.uid
+        && !isBlockedBy(request.resource.data.followeeId, request.auth.uid)
+        && !isBlockedBy(request.auth.uid, request.resource.data.followeeId)
+        && (
+          request.resource.data.status == 'pending'
+          || (
+            request.resource.data.status == 'accepted'
+            && hasAcceptedFollow(request.resource.data.followeeId, request.auth.uid)
+          )
+        )
+        && isValidCreatedAt(request.resource.data);
+
+      allow update: if canOperate()
+        && request.resource.data.followerId == resource.data.followerId
+        && request.resource.data.followeeId == resource.data.followeeId
+        && request.resource.data.status == 'accepted'
+        && (
+          resource.data.followeeId == request.auth.uid
+          || (
+            resource.data.followerId == request.auth.uid
+            && hasAcceptedFollow(resource.data.followeeId, request.auth.uid)
+          )
+        );
+
+      allow delete: if isSignedIn()
+        && (resource.data.followerId == request.auth.uid || resource.data.followeeId == request.auth.uid);
+    }
+
+    // ---- Text + Image Only Feed Posts (No Video / Reels / Ads) ----
+    match /posts/{postId} {
+      allow read: if isSignedIn();
+
+      allow create: if canOperate()
+        && isValidId(postId)
+        && request.resource.data.authorId == request.auth.uid
+        && !('videoUrl' in request.resource.data)
+        && !('reelUrl' in request.resource.data)
+        && (!('caption' in request.resource.data) || isValidString(request.resource.data.caption, 0, 1000))
+        && (!('imageCount' in request.resource.data) || (request.resource.data.imageCount is number && request.resource.data.imageCount >= 0 && request.resource.data.imageCount <= 4))
+        && (!('images' in request.resource.data) || isImageOnlyList(request.resource.data.images))
+        && isValidCreatedAt(request.resource.data);
+
+      allow update: if (
+        canOperate()
+        && (
+          (resource.data.authorId == request.auth.uid
+            && !('videoUrl' in request.resource.data)
+            && !('reelUrl' in request.resource.data)
+            && (!('images' in request.resource.data) || isImageOnlyList(request.resource.data.images)))
+          || (
+            !isBlockedBy(resource.data.authorId, request.auth.uid)
+            && !isBlockedBy(request.auth.uid, resource.data.authorId)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likes', 'comments', 'reposts', 'repostCount', 'updatedAt'])
+          )
+        )
+      ) || (
+        isOwnerAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['hidden', 'moderatedAt', 'moderatedBy', 'moderationReason'])
+        && (!('hidden' in request.resource.data) || request.resource.data.hidden is bool)
+        && (!('moderatedAt' in request.resource.data) || isValidTimestampField(request.resource.data.moderatedAt))
+        && (!('moderatedBy' in request.resource.data) || isValidString(request.resource.data.moderatedBy, 0, 128))
+        && (!('moderationReason' in request.resource.data) || isValidString(request.resource.data.moderationReason, 0, 300))
+      );
+
+      allow delete: if isOwnerAdmin() || (canOperate() && resource.data.authorId == request.auth.uid);
+
+      match /likes/{uid} {
+        allow read: if isSignedIn();
+        allow create, update, delete: if isSelf(uid);
+      }
+
+      match /comments/{commentId} {
+        allow read: if isSignedIn();
+        allow create: if canOperate()
+          && request.resource.data.authorId == request.auth.uid
+          && isValidString(request.resource.data.text, 1, 500)
+          && isValidCreatedAt(request.resource.data);
+        allow delete: if isOwnerAdmin() || (isSignedIn() && resource.data.authorId == request.auth.uid);
+      }
+    }
+
+    // ---- Verification Requests (User create-only; Owner/claim approves) ----
+    match /verificationRequests/{requestId} {
+      allow get: if isOwnerAdmin()
+        || (isSignedIn() && (resource == null || resource.data.uid == request.auth.uid));
+      allow list: if isOwnerAdmin()
+        || (isSignedIn() && resource.data.uid == request.auth.uid);
+      allow create: if canOperate()
+        && isValidId(requestId)
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && (!('displayName' in request.resource.data) || isValidString(request.resource.data.displayName, 0, 60))
+        && (!('handle' in request.resource.data) || isValidString(request.resource.data.handle, 0, 30))
+        && (!('category' in request.resource.data) || request.resource.data.category in ['creator', 'public_figure', 'brand', 'community'])
+        && (!('reason' in request.resource.data) || isValidString(request.resource.data.reason, 0, 500))
+        && isValidCreatedAt(request.resource.data)
+        && (!('updatedAt' in request.resource.data) || isValidTimestampField(request.resource.data.updatedAt));
+      allow update: if isOwnerAdmin()
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.status in ['pending', 'approved', 'rejected']
+        && (!('reviewNote' in request.resource.data) || isValidString(request.resource.data.reviewNote, 0, 300))
+        && (!('reviewedBy' in request.resource.data) || isValidString(request.resource.data.reviewedBy, 0, 128))
+        && (!('reviewedAt' in request.resource.data) || isValidTimestampField(request.resource.data.reviewedAt))
+        && (!('updatedAt' in request.resource.data) || isValidTimestampField(request.resource.data.updatedAt));
+      allow delete: if isOwnerAdmin()
+        || (isSignedIn() && resource.data.uid == request.auth.uid && resource.data.status == 'pending');
+    }
+
+    // ---- Scheduled Calls (Participant-only access) ----
+    match /callSchedules/{scheduleId} {
+      allow read: if isSignedIn()
+        && (
+          resource == null
+          || resource.data.creatorUid == request.auth.uid
+          || (resource.data.participantIds is list && request.auth.uid in resource.data.participantIds)
+        );
+      allow create: if canOperate()
+        && isValidId(scheduleId)
+        && request.resource.data.creatorUid == request.auth.uid
+        && request.resource.data.participantIds is list
+        && request.resource.data.participantIds.size() >= 1
+        && request.resource.data.participantIds.size() <= 20
+        && request.auth.uid in request.resource.data.participantIds
+        && isValidString(request.resource.data.title, 1, 100)
+        && isValidTimestampField(request.resource.data.scheduledAt)
+        && (!('durationMin' in request.resource.data) || (request.resource.data.durationMin is number && request.resource.data.durationMin >= 5 && request.resource.data.durationMin <= 240))
+        && (!('callType' in request.resource.data) || request.resource.data.callType in ['audio', 'video'])
+        && (!('notes' in request.resource.data) || isValidString(request.resource.data.notes, 0, 300))
+        && request.resource.data.status in ['scheduled', 'cancelled', 'completed']
+        && isValidCreatedAt(request.resource.data);
+      allow update: if canOperate()
+        && (
+          resource.data.creatorUid == request.auth.uid
+          || (resource.data.participantIds is list && request.auth.uid in resource.data.participantIds)
+        )
+        && request.resource.data.creatorUid == resource.data.creatorUid
+        && request.resource.data.status in ['scheduled', 'cancelled', 'completed']
+        && (!('title' in request.resource.data) || isValidString(request.resource.data.title, 1, 100))
+        && (!('scheduledAt' in request.resource.data) || isValidTimestampField(request.resource.data.scheduledAt))
+        && (!('notes' in request.resource.data) || isValidString(request.resource.data.notes, 0, 300))
+        && (!('updatedAt' in request.resource.data) || isValidTimestampField(request.resource.data.updatedAt));
+      allow delete: if isSignedIn() && resource.data.creatorUid == request.auth.uid;
+    }
+
+    // ---- Account Requests (Archive export & deactivation via controlled owner/backend flow) ----
+    match /accountRequests/{requestId} {
+      allow get: if isOwnerAdmin()
+        || (isSignedIn() && (resource == null || resource.data.uid == request.auth.uid));
+      allow list: if isOwnerAdmin()
+        || (isSignedIn() && resource.data.uid == request.auth.uid);
+      allow create: if canOperate()
+        && isValidId(requestId)
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.type in ['archive', 'deactivate']
+        && request.resource.data.status == 'pending'
+        && (!('reason' in request.resource.data) || isValidString(request.resource.data.reason, 0, 500))
+        && isValidCreatedAt(request.resource.data)
+        && (!('updatedAt' in request.resource.data) || isValidTimestampField(request.resource.data.updatedAt));
+      allow update: if isOwnerAdmin()
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.type == resource.data.type
+        && request.resource.data.status in ['pending', 'processing', 'completed', 'rejected']
+        && (!('note' in request.resource.data) || isValidString(request.resource.data.note, 0, 300))
+        && (!('reviewedBy' in request.resource.data) || isValidString(request.resource.data.reviewedBy, 0, 128))
+        && (!('reviewedAt' in request.resource.data) || isValidTimestampField(request.resource.data.reviewedAt))
+        && (!('updatedAt' in request.resource.data) || isValidTimestampField(request.resource.data.updatedAt));
+      allow delete: if isOwnerAdmin()
+        || (isSignedIn() && resource.data.uid == request.auth.uid && resource.data.status == 'pending');
+    }
+  }
+}

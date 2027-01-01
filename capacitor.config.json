@@ -1,0 +1,9 @@
+{
+  "appId": "com.farhan.pulse",
+  "appName": "Pulse",
+  "webDir": "dist",
+  "androidScheme": "https",
+  "server": {
+    "androidScheme": "https"
+  }
+}

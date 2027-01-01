@@ -1,0 +1,6 @@
+{
+  "name": "PulseChat — Messenger",
+  "description": "PulseChat modern messaging web app powered by Firebase Spark — DMs, groups, public lounges, voice notes, compressed photos, and real-time read receipts.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

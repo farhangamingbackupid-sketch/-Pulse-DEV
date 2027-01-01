@@ -1,0 +1,22 @@
+// Rename to firebase-messaging-sw.js ONLY after configuring your VAPID Public Key
+// and a trusted HTTP v1 backend sender (Cloud Functions / server).
+// Project: pulse-messenger-75929
+
+importScripts('https://www.gstatic.com/firebasejs/11.6.0/firebase-app-compat.js');
+importScripts('https://www.gstatic.com/firebasejs/11.6.0/firebase-messaging-compat.js');
+
+firebase.initializeApp({
+  apiKey: 'AIzaSyBk1b5Ek3qZ4JzK_U76bXjRWJBtlkHg1Bs',
+  authDomain: 'pulse-messenger-75929.firebaseapp.com',
+  projectId: 'pulse-messenger-75929',
+  storageBucket: 'pulse-messenger-75929.firebasestorage.app',
+  messagingSenderId: '800873007399',
+  appId: '1:800873007399:web:c0ea84de239a7cc3278102',
+});
+
+const messaging = firebase.messaging();
+messaging.onBackgroundMessage((payload) => {
+  const title = (payload.notification && payload.notification.title) || 'PulseChat';
+  const body = (payload.notification && payload.notification.body) || 'New message received';
+  self.registration.showNotification(title, { body });
+});

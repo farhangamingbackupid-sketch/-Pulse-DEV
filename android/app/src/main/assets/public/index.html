@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en" class="dark" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>PulseChat — Home</title>
+    <meta name="description" content="PulseChat X-style social feed, private messenger, and live peer-to-peer audio calls powered by Firebase." />
+    <meta name="theme-color" content="#000000" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="PulseChat" />
+    <meta property="og:title" content="PulseChat — Home" />
+    <meta property="og:description" content="PulseChat X-style social feed, private messenger, and live peer-to-peer audio calls powered by Firebase." />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop stop-color='%231d9bf0'/%3E%3Cstop offset='1' stop-color='%234f46e5'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='18' fill='url(%23g)'/%3E%3Cpath d='M20 44v-5.5C15.5 35.8 13 31.8 13 27.5 13 19.5 21.5 13 32 13s19 6.5 19 14.5S42.5 42 32 42c-1.8 0-3.5-.2-5.1-.5L20 44z' fill='none' stroke='%23fff' stroke-width='4' stroke-linejoin='round'/%3E%3Cpath d='M23 28h4.5l2.5-5.5 4 11 2.8-5.5H41' fill='none' stroke='%23fff' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem('pulsechat_theme') || 'dark';
+          if (t !== 'light' && t !== 'dim' && t !== 'dark') t = 'dark';
+          document.documentElement.setAttribute('data-theme', t);
+          document.documentElement.classList.toggle('dark', t === 'dark' || t === 'dim');
+          document.documentElement.classList.toggle('dim', t === 'dim');
+        } catch (e) {}
+      })();
+    </script>
+    <script type="module" crossorigin src="/assets/index-DG2B4Khg.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-DmIzY78m.css">
+  </head>
+  <body>
+    <div id="root"></div>
+  </body>
+</html>

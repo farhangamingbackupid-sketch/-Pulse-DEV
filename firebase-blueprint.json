@@ -1,0 +1,254 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Public user profile document without PII email.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "username": { "type": "string", "minLength": 0, "maxLength": 30 },
+        "handle": { "type": "string", "minLength": 0, "maxLength": 30 },
+        "bio": { "type": "string", "minLength": 0, "maxLength": 160 },
+        "note": { "type": "string", "minLength": 0, "maxLength": 60 },
+        "photoURL": { "type": "string", "minLength": 0, "maxLength": 260000 },
+        "termsAcceptedVersion": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "termsAcceptedAt": { "type": "number" },
+        "activeStatusVisible": { "type": "boolean" },
+        "activeStatusEnabled": { "type": "boolean" },
+        "lastSeenAt": { "type": "number" },
+        "readReceiptsEnabled": { "type": "boolean" },
+        "uiTheme": { "type": "string", "enum": ["light", "dim", "dark"] },
+        "noteUpdatedAt": { "type": "number" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["displayName"]
+    },
+    "UserPrivateAccount": {
+      "title": "UserPrivateAccount",
+      "description": "PII-isolated private account data (email) accessible only to self or verified owner admin.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["email"]
+    },
+    "HandleClaim": {
+      "title": "HandleClaim",
+      "description": "Unique lowercase @handle reservation mapping to a UID (contains no PII).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "handle": { "type": "string", "minLength": 3, "maxLength": 24, "pattern": "^[a-z0-9_]+$" },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["uid", "handle"]
+    },
+    "Presence": {
+      "title": "Presence",
+      "description": "Live Active Now and Last Seen heartbeat document.",
+      "type": "object",
+      "properties": {
+        "online": { "type": "boolean" },
+        "lastSeenAt": { "type": "number" },
+        "activeStatusVisible": { "type": "boolean" },
+        "updatedAt": { "type": "number" }
+      }
+    },
+    "TypingState": {
+      "title": "TypingState",
+      "description": "Auto-expiring typing start/stop indicator state.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "chatId": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "displayName": { "type": "string", "minLength": 0, "maxLength": 60 },
+        "typing": { "type": "boolean" },
+        "updatedAt": { "type": "number" },
+        "expiresAt": { "type": "number" }
+      },
+      "required": ["uid", "typing", "updatedAt"]
+    },
+    "FollowEdge": {
+      "title": "FollowEdge",
+      "description": "Directional follow relationship with pending/accepted state.",
+      "type": "object",
+      "properties": {
+        "followerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "followeeId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "status": { "type": "string", "enum": ["pending", "accepted"] },
+        "createdAt": { "type": "number" },
+        "acceptedAt": { "type": "number" }
+      },
+      "required": ["followerId", "followeeId", "status"]
+    },
+    "FeedPost": {
+      "title": "FeedPost",
+      "description": "Text and up to 4 images only social post (no video/reels/ads).",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorName": { "type": "string", "minLength": 0, "maxLength": 60 },
+        "authorHandle": { "type": "string", "minLength": 0, "maxLength": 30 },
+        "authorPhoto": { "type": "string", "minLength": 0, "maxLength": 260000 },
+        "caption": { "type": "string", "minLength": 0, "maxLength": 1000 },
+        "imageCount": { "type": "number" },
+        "aspectRatio": { "type": "string", "enum": ["1:1", "4:3", "16:9"] },
+        "cropMode": { "type": "string", "enum": ["cover", "contain"] },
+        "likes": { "type": "object" },
+        "comments": { "type": "array" },
+        "createdAt": { "type": "number" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["authorId"]
+    },
+    "ReactionEntity": {
+      "title": "ReactionEntity",
+      "description": "Canonical reaction state keyed by post:<id> or message:<id>.",
+      "type": "object",
+      "properties": {
+        "entityType": { "type": "string", "enum": ["post", "message"] },
+        "entityId": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "countsByType": { "type": "object" },
+        "totalCount": { "type": "number" },
+        "seq": { "type": "number" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["entityType", "entityId"]
+    },
+    "UserReaction": {
+      "title": "UserReaction",
+      "description": "Per-user idempotent reaction with monotonic sequence guard.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "emoji": { "type": "string", "minLength": 0, "maxLength": 16 },
+        "seq": { "type": "number" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["uid", "seq"]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "DM or group chat room.",
+      "type": "object",
+      "properties": {
+        "type": { "type": "string", "enum": ["dm", "group"] },
+        "title": { "type": "string", "minLength": 0, "maxLength": 60 },
+        "participantIds": { "type": "array" },
+        "lastText": { "type": "string", "minLength": 0, "maxLength": 200 },
+        "pinnedText": { "type": "string", "minLength": 0, "maxLength": 140 },
+        "pinnedMessageId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "theme": { "type": "string", "enum": ["aurora", "electric", "indigo", "ocean", "emerald", "graphite"] },
+        "quickReaction": { "type": "string", "minLength": 1, "maxLength": 16 },
+        "disappearingTimer": { "type": "string", "enum": ["off", "24h", "7d"] },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["participantIds"]
+    },
+    "Message": {
+      "title": "Message",
+      "description": "Chat message inside a conversation or public room.",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "senderName": { "type": "string", "minLength": 0, "maxLength": 60 },
+        "text": { "type": "string", "minLength": 0, "maxLength": 2000 },
+        "type": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "imageDataUrl": { "type": "string", "minLength": 0, "maxLength": 320000 },
+        "audioDataUrl": { "type": "string", "minLength": 0, "maxLength": 210000 },
+        "durationSec": { "type": "number" },
+        "silent": { "type": "boolean" },
+        "isRequest": { "type": "boolean" },
+        "reactions": { "type": "object" },
+        "createdAt": { "type": "number" },
+        "clientCreatedAt": { "type": "number" }
+      },
+      "required": ["senderId"]
+    },
+    "CallRecord": {
+      "title": "CallRecord",
+      "description": "Peer-to-peer WebRTC signaling session document.",
+      "type": "object",
+      "properties": {
+        "callerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "calleeUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "chatId": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "status": {
+          "type": "string",
+          "enum": ["dialing", "ringing", "connecting", "ice_checking", "connected", "reconnecting", "ended", "declined", "missed", "failed"]
+        },
+        "disconnectReason": { "type": "string", "minLength": 0, "maxLength": 140 },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["callerUid", "calleeUid", "status"]
+    },
+    "MaintenanceConfig": {
+      "title": "MaintenanceConfig",
+      "description": "Global maintenance toggle and notice controlled by owner admin.",
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "notice": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "updatedAt": { "type": "number" },
+        "updatedBy": { "type": "string", "minLength": 0, "maxLength": 128 }
+      },
+      "required": ["enabled"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable owner moderation audit log entry.",
+      "type": "object",
+      "properties": {
+        "actor_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actor_email": { "type": "string", "minLength": 0, "maxLength": 254 },
+        "target_id": { "type": "string", "minLength": 0, "maxLength": 160 },
+        "target_type": { "type": "string", "enum": ["system", "user", "post", "message_metadata", "auth"] },
+        "action": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "reason": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "timestamp": { "type": "number" }
+      },
+      "required": ["actor_id", "action", "timestamp"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": { "schema": { "$ref": "#/entities/UserProfile" }, "description": "Public user profiles (no emails or self-assigned privileges)." },
+    "/users/{uid}/private/{docId}": { "schema": { "$ref": "#/entities/UserPrivateAccount" }, "description": "PII-isolated private account email record." },
+    "/users/{uid}/friends/{peerUid}": { "schema": { "$ref": "#/entities/FollowEdge" }, "description": "Reciprocal accepted friend links." },
+    "/users/{uid}/inbox/{chatId}": { "schema": { "$ref": "#/entities/Conversation" }, "description": "Per-user inbox projections." },
+    "/users/{uid}/blocked/{peerUid}": { "schema": { "$ref": "#/entities/FollowEdge" }, "description": "Per-user block list." },
+    "/users/{uid}/devices/{deviceId}": { "schema": { "$ref": "#/entities/UserProfile" }, "description": "FCM push device registrations." },
+    "/handles/{handle}": { "schema": { "$ref": "#/entities/HandleClaim" }, "description": "Unique lowercase @handle reservation map." },
+    "/presence/{uid}": { "schema": { "$ref": "#/entities/Presence" }, "description": "Live Active Status heartbeats." },
+    "/typingState/{scopeId}/users/{uid}": { "schema": { "$ref": "#/entities/TypingState" }, "description": "Canonical typing start/stop state with expiry." },
+    "/follows/{followId}": { "schema": { "$ref": "#/entities/FollowEdge" }, "description": "Directional follow graph." },
+    "/followRequests/{requestId}": { "schema": { "$ref": "#/entities/FollowEdge" }, "description": "Follow request queue mirroring follow approvals." },
+    "/friendRequests/{requestId}": { "schema": { "$ref": "#/entities/FollowEdge" }, "description": "Legacy friend request queue." },
+    "/chats/{chatId}": { "schema": { "$ref": "#/entities/Conversation" }, "description": "Private DM and group conversations." },
+    "/chats/{chatId}/messages/{messageId}": { "schema": { "$ref": "#/entities/Message" }, "description": "Conversation messages." },
+    "/chats/{chatId}/typing/{uid}": { "schema": { "$ref": "#/entities/TypingState" }, "description": "Per-chat typing indicator." },
+    "/chats/{chatId}/readReceipts/{uid}": { "schema": { "$ref": "#/entities/TypingState" }, "description": "Per-user read receipt marker." },
+    "/conversations/{chatId}": { "schema": { "$ref": "#/entities/Conversation" }, "description": "Canonical conversation alias collection." },
+    "/conversations/{chatId}/messages/{messageId}": { "schema": { "$ref": "#/entities/Message" }, "description": "Canonical conversation messages." },
+    "/publicRooms/{roomId}": { "schema": { "$ref": "#/entities/Conversation" }, "description": "Community public lounges." },
+    "/publicRooms/{roomId}/messages/{messageId}": { "schema": { "$ref": "#/entities/Message" }, "description": "Community lounge messages." },
+    "/publicRooms/{roomId}/typing/{uid}": { "schema": { "$ref": "#/entities/TypingState" }, "description": "Community lounge typing indicators." },
+    "/posts/{postId}": { "schema": { "$ref": "#/entities/FeedPost" }, "description": "Text and image-only feed posts." },
+    "/posts/{postId}/likes/{uid}": { "schema": { "$ref": "#/entities/UserReaction" }, "description": "Post likes/reactions." },
+    "/posts/{postId}/comments/{commentId}": { "schema": { "$ref": "#/entities/Message" }, "description": "Post comments." },
+    "/reactions/{reactionId}": { "schema": { "$ref": "#/entities/ReactionEntity" }, "description": "Canonical reactions keyed by post:<id> or message:<id>." },
+    "/reactions/{reactionId}/byUser/{uid}": { "schema": { "$ref": "#/entities/UserReaction" }, "description": "Per-user idempotent reaction entries with sequence guards." },
+    "/calls/{callId}": { "schema": { "$ref": "#/entities/CallRecord" }, "description": "WebRTC call signaling records." },
+    "/calls/{callId}/callerCandidates/{candidateId}": { "schema": { "$ref": "#/entities/CallRecord" }, "description": "Caller ICE candidates." },
+    "/calls/{callId}/calleeCandidates/{candidateId}": { "schema": { "$ref": "#/entities/CallRecord" }, "description": "Callee ICE candidates." },
+    "/appConfig/{docId}": { "schema": { "$ref": "#/entities/MaintenanceConfig" }, "description": "Maintenance mode and global app config." },
+    "/bannedUsers/{uid}": { "schema": { "$ref": "#/entities/AuditLog" }, "description": "Owner-controlled ban list." },
+    "/verifiedUsers/{uid}": { "schema": { "$ref": "#/entities/AuditLog" }, "description": "Owner-controlled verified badges." },
+    "/hiddenPosts/{postId}": { "schema": { "$ref": "#/entities/AuditLog" }, "description": "Owner-controlled hidden posts." },
+    "/admins/{uid}": { "schema": { "$ref": "#/entities/AuditLog" }, "description": "Server-provisioned admin allowlist." },
+    "/reports/{reportId}": { "schema": { "$ref": "#/entities/AuditLog" }, "description": "User moderation reports." },
+    "/auditLogs/{logId}": { "schema": { "$ref": "#/entities/AuditLog" }, "description": "Immutable owner audit logs." }
+  }
+}
